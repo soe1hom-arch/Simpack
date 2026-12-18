@@ -64,9 +64,7 @@ jobs:
   release:
     name: Create GitHub Release
     needs: build
-    if: >-
-      startsWith(github.ref, 'refs/tags/v') ||
-      (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v'))
+    if: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')) }}
     runs-on: ubuntu-latest
     steps:
       - name: Download all artifacts
@@ -80,11 +78,22 @@ jobs:
           cd dist
           sha256sum simpack-* > checksums.txt
 
-      - name: Publish Release
+      - name: Publish Release (tag push)
+        if: ${{ github.event_name == 'push' }}
         uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tag_name: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
+          tag_name: ${{ github.ref_name }}
+          files: dist/*
+          generate_release_notes: true
+
+      - name: Publish Release (release published)
+        if: ${{ github.event_name == 'release' }}
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ github.event.release.tag_name }}
           files: dist/*
           generate_release_notes: true
