@@ -32,11 +32,11 @@ func main() {
 	flag.BoolVar(&toRaw, "raw", false, "Shorthand for --to-raw")
 
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, `lucky-arch v%s — Extract partitions from Android sparse super.img on the fly.
+		fmt.Fprintf(os.Stderr, `simpack v%s — Extract partitions from Android sparse super.img on the fly.
 
 Usage:
-  lucky-arch [options] <super_image>
-  lucky-arch --to-raw <sparse_image> [output_raw]
+  simpack [options] <super_image>
+  simpack --to-raw <sparse_image> [output_raw]
 
 Converts a sparse Android super image to raw in memory and extracts all
 logical partitions (system, vendor, product, etc.) without writing an
@@ -50,17 +50,17 @@ Options:
   --to-raw, --raw     Convert sparse image to raw (simg2img mode)
 
 Examples:
-  lucky-arch super.img
-  lucky-arch -v -o my_parts/ super.img
-  lucky-arch -l super.img
-  lucky-arch --to-raw system.img system_raw.img
+  simpack super.img
+  simpack -v -o my_parts/ super.img
+  simpack -l super.img
+  simpack --to-raw system.img system_raw.img
 `, version)
 	}
 
 	flag.Parse()
 
 	if showVer {
-		fmt.Printf("lucky-arch v%s\n", version)
+		fmt.Printf("simpack v%s\n", version)
 		return
 	}
 
