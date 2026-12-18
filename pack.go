@@ -15,18 +15,18 @@ import (
 )
 
 const (
-	lpPackDefaultMetaSize   uint32 = 65536
-	lpPackDefaultSlotCount  uint32 = 2
-	lpPackDefaultBlockSize  uint32 = 4096
-	lpPackHeaderSizeV10_0          = 128
-	lpPackAlignmentBytes           = 1024 * 1024 // 1 MiB align for partitions
-	lpPackAlignmentSectors         = lpPackAlignmentBytes / LPSectorSize
-	lpPackDefaultGroupName         = "main"
-	lpPackBlockDevName             = "super"
-	lpPackPartEntrySize            = 52 // LpMetadataPartition in liblp v10
-	lpPackExtentEntrySize          = 24
-	lpPackGroupEntrySize           = 48
-	lpPackBlockDevEntrySize        = 64
+	lpPackDefaultMetaSize    uint32 = 65536
+	lpPackDefaultSlotCount   uint32 = 2
+	lpPackDefaultBlockSize   uint32 = 4096
+	lpPackHeaderSizeV10_0           = 128
+	lpPackAlignmentBytes            = 1024 * 1024 // 1 MiB align for partitions
+	lpPackAlignmentSectors          = lpPackAlignmentBytes / LPSectorSize
+	lpPackDefaultGroupName          = "main"
+	lpPackBlockDevName              = "super"
+	lpPackPartEntrySize             = 52 // LpMetadataPartition in liblp v10
+	lpPackExtentEntrySize           = 24
+	lpPackGroupEntrySize            = 48
+	lpPackBlockDevEntrySize         = 64
 )
 
 type packInputPart struct {
@@ -35,16 +35,21 @@ type packInputPart struct {
 	size uint64
 }
 
+type partExtent struct {
+	startSector uint64
+	numSectors  uint64
+}
+
 type PackOptions struct {
-	InputDir    string
-	OutputPath  string
-	DeviceSize  uint64
-	MetadataSz  uint32
-	SlotCount   uint32
-	GroupName   string
+	InputDir     string
+	OutputPath   string
+	DeviceSize   uint64
+	MetadataSz   uint32
+	SlotCount    uint32
+	GroupName    string
 	OutputSparse bool
-	BlockSize   uint32
-	Verbose     bool
+	BlockSize    uint32
+	Verbose      bool
 }
 
 func PackSuperImage(opts PackOptions) error {
@@ -103,10 +108,6 @@ func PackSuperImage(opts PackOptions) error {
 	firstLogicalSector := alignUp(metaStart+metaTotal, lpPackAlignmentBytes) / LPSectorSize
 
 	curSector := firstLogicalSector
-	type partExtent struct {
-		startSector uint64
-		numSectors  uint64
-	}
 	layout := make([]partExtent, len(parts))
 	for i, p := range parts {
 		sectors := (p.size + LPSectorSize - 1) / LPSectorSize
@@ -232,10 +233,7 @@ func buildGeometry(metaMaxSize, slotCount, logicalBlockSize uint32) []byte {
 	return buf
 }
 
-func buildMetadata(parts []packInputPart, layout []struct {
-	startSector uint64
-	numSectors  uint64
-}, groupName string, deviceSize, firstLogicalSector uint64) ([]byte, error) {
+func buildMetadata(parts []packInputPart, layout []partExtent, groupName string, deviceSize, firstLogicalSector uint64) ([]byte, error) {
 	partOff := uint32(0)
 	partBytes := make([]byte, len(parts)*lpPackPartEntrySize)
 
