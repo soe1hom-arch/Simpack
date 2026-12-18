@@ -20,7 +20,7 @@ import (
 const (
 	// SparseHeaderMagic is the expected magic value: 0xED26FF3A
 	// (little-endian: 3A FF 26 ED)
-	SparseHeaderMagic = 0xED26FF3A
+	SparseHeaderMagic uint32 = 0xED26FF3A
 
 	// SparseHeaderSize is the fixed size of the file header (v1.0).
 	SparseHeaderSize = 28
