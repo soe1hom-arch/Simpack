@@ -1,3 +1,4 @@
 simpack
 *.parts/
-simpack-linux-*
+dist/
+simpack-*
