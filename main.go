@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-const version = "2.1.0"
+const version = "0.0.2"
 
 type stringSlice []string
 
