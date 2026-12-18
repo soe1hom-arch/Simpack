@@ -1,16 +1,16 @@
-# lucky-arch
+# simpack
 
 Extract partitions from Android sparse `super.img` **on the fly** — without writing an intermediate raw file to disk.
 
 Combines `simg2img` + `lpunpack` into a single pure-Go binary with zero intermediate I/O.
 
-Download pre-built binaries from [GitHub Releases](https://github.com/soe1hom-arch/lucky-arch/releases).
+Download pre-built binaries from [GitHub Releases](https://github.com/soe1hom-arch/simpack/releases).
 
 ## Usage
 
 ```
-lucky-arch [options] <super_image>
-lucky-arch --to-raw <sparse_image> [output_raw]
+simpack [options] <super_image>
+simpack --to-raw <sparse_image> [output_raw]
 ```
 
 ### Options
@@ -27,16 +27,16 @@ lucky-arch --to-raw <sparse_image> [output_raw]
 
 ```bash
 # Extract all partitions to super.parts/
-lucky-arch super.img
+simpack super.img
 
 # Verbose mode
-lucky-arch -v super.img
+simpack -v super.img
 
 # Custom output directory
-lucky-arch -v -o partitions/ super.img
+simpack -v -o partitions/ super.img
 
 # List partitions only (no extraction)
-lucky-arch -l super.img
+simpack -l super.img
 ```
 
 ## How it works
@@ -74,12 +74,12 @@ Use `-o dir/` to override.
 ## Build
 
 ```bash
-git clone https://github.com/soe1hom-arch/lucky-arch.git
-cd lucky-arch
-go build -o lucky-arch .
+git clone https://github.com/soe1hom-arch/simpack.git
+cd simpack
+go build -o simpack .
 
 # Cross-compile for ARM64 (Android Termux)
-GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o lucky-arch .
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o simpack .
 ```
 
 ## Credits
