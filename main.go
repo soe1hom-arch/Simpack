@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-const version = "2.0.0"
+const version = "2.1.0"
 
 type stringSlice []string
 
@@ -27,18 +27,24 @@ func (s *stringSlice) Set(v string) error {
 
 func main() {
 	var (
-		verbose    bool
-		listOnly   bool
-		dumpJSON   bool
-		outDir     string
-		showVer    bool
-		toRaw      bool
-		toSparse   bool
-		verifyCRC  bool
-		slotMode   string
-		blockSize  uint
-		parts      stringSlice
-		extraDevs  stringSlice
+		verbose      bool
+		listOnly     bool
+		dumpJSON     bool
+		outDir       string
+		showVer      bool
+		toRaw        bool
+		toSparse     bool
+		packMode     bool
+		packSparse   bool
+		verifyCRC    bool
+		slotMode     string
+		blockSize    uint
+		deviceSize   uint64
+		metadataSize uint
+		slotCount    uint
+		groupName    string
+		parts        stringSlice
+		extraDevs    stringSlice
 	)
 
 	flag.BoolVar(&verbose, "v", false, "Verbose output")
@@ -46,26 +52,33 @@ func main() {
 	flag.BoolVar(&listOnly, "l", false, "List partitions only")
 	flag.BoolVar(&listOnly, "list", false, "List partitions only")
 	flag.BoolVar(&dumpJSON, "dump", false, "Dump LP metadata as JSON")
-	flag.StringVar(&outDir, "o", "", "Output directory or output file (for --to-raw/--to-sparse)")
+	flag.StringVar(&outDir, "o", "", "Output directory or output file")
 	flag.StringVar(&outDir, "output", "", "Output directory or output file")
 	flag.BoolVar(&showVer, "version", false, "Show version")
 	flag.BoolVar(&toRaw, "to-raw", false, "Convert sparse image to raw (simg2img)")
 	flag.BoolVar(&toRaw, "raw", false, "Alias for --to-raw")
 	flag.BoolVar(&toSparse, "to-sparse", false, "Convert raw image to sparse (img2simg)")
+	flag.BoolVar(&packMode, "pack", false, "Pack a directory of .img files into super.img (lpmake)")
+	flag.BoolVar(&packSparse, "pack-sparse", false, "Output sparse super.img when using --pack")
 	flag.BoolVar(&verifyCRC, "verify-crc", false, "Verify sparse CRC32 chunks")
 	flag.StringVar(&slotMode, "slot", "0", "LP slot to inspect/extract: 0, 1, or all")
-	flag.UintVar(&blockSize, "block-size", 4096, "Sparse block size for --to-sparse")
+	flag.UintVar(&blockSize, "block-size", 4096, "Sparse block size for --to-sparse / --pack-sparse")
+	flag.Uint64Var(&deviceSize, "device-size", 0, "Super device size in bytes for --pack (0 = auto)")
+	flag.UintVar(&metadataSize, "metadata-size", 65536, "LP metadata slot size in bytes for --pack")
+	flag.UintVar(&slotCount, "slots", 2, "LP metadata slot count for --pack")
+	flag.StringVar(&groupName, "group", "main", "LP partition group name for --pack")
 	flag.Var(&parts, "p", "Extract/list specific partition(s), comma-separated or repeatable")
 	flag.Var(&parts, "partition", "Extract/list specific partition(s)")
 	flag.Var(&extraDevs, "device", "Additional super block device image(s)")
 
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, `simpack v%s — Full replacement for simg2img, img2simg, and lpunpack.
+		fmt.Fprintf(os.Stderr, `simpack v%s — Full replacement for simg2img, img2simg, lpunpack, and lpmake.
 
 Usage:
   simpack [options] <super.img> [extra_super_parts...]
   simpack --to-raw [options] <sparse.img|-> [output_raw|-]
   simpack --to-sparse [options] <raw.img> [output_sparse|-]
+  simpack --pack [options] <parts_dir> [output_super.img]
 
 Examples:
   simpack super.img
@@ -75,6 +88,7 @@ Examples:
   simpack -p system_a,vendor_a super.img
   simpack --to-raw --verify-crc system.img system.raw.img
   simpack --to-sparse system.raw.img system.sparse.img
+  simpack --pack --pack-sparse -o super_new.img super.parts/
 `, version)
 	}
 
@@ -90,6 +104,35 @@ Examples:
 	}
 
 	input := flag.Arg(0)
+
+	if packMode {
+		outPath := outDir
+		if outPath == "" && flag.NArg() >= 2 {
+			outPath = flag.Arg(1)
+		}
+		if outPath == "" {
+			outPath = "super_packed.img"
+		}
+		err := PackSuperImage(PackOptions{
+			InputDir:     input,
+			OutputPath:   outPath,
+			DeviceSize:   deviceSize,
+			MetadataSz:   uint32(metadataSize),
+			SlotCount:    uint32(slotCount),
+			GroupName:    groupName,
+			OutputSparse: packSparse,
+			BlockSize:    uint32(blockSize),
+			Verbose:      verbose,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error: pack failed: %v\n", err)
+			os.Exit(1)
+		}
+		if !verbose {
+			fmt.Printf("Packed super image to %s\n", outPath)
+		}
+		return
+	}
 
 	if toSparse {
 		outPath := outDir
