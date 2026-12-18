@@ -96,9 +96,8 @@ Examples:
 	// ── Detect format & create reader ────────────────────────────────
 
 	var (
-		reader      io.ReaderAt
-		rawSize     int64
-		sparseOwned bool // true if a SparseReaderAt owns the file
+		reader  io.ReaderAt
+		rawSize int64
 	)
 
 	isSparse, err := IsSparseImage(f)
@@ -118,8 +117,8 @@ Examples:
 			fmt.Fprintf(os.Stderr, "Error: sparse parse failed: %v\n", err)
 			os.Exit(1)
 		}
-		// SparseReaderAt now owns f — it will close it via sr.Close().
-		sparseOwned = true
+		// SparseReaderAt now owns f — closing sr will also close f.
+		defer sr.Close()
 		reader = sr
 		rawSize = sr.Size()
 
@@ -136,18 +135,13 @@ Examples:
 			fmt.Fprintf(os.Stderr, "Error: cannot stat %s: %v\n", input, err)
 			os.Exit(1)
 		}
+		defer f.Close()
 		reader = f
 		rawSize = fi.Size()
 
 		if verbose {
 			fmt.Fprintf(os.Stderr, "Detected raw image (%s)\n", formatSize(rawSize))
 		}
-	}
-
-	// At this point, if sparseOwned is false, we still need to close f
-	// ourselves when done.  Use a finaliser.
-	if !sparseOwned {
-		defer f.Close()
 	}
 
 	// ── Parse LP metadata ───────────────────────────────────────────
@@ -193,7 +187,7 @@ Examples:
 	}
 }
 
-// destripExt returns the file path without its last extension.
+// stripExt returns the file path without its last extension.
 // e.g. "super.img" → "super", "path/to/super.raw.img" → "path/to/super.raw"
 func stripExt(path string) string {
 	for i := len(path) - 1; i >= 0; i-- {
