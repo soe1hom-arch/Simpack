@@ -8,52 +8,73 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
-const version = "1.0.0"
+const version = "2.0.0"
+
+type stringSlice []string
+
+func (s *stringSlice) String() string { return strings.Join(*s, ",") }
+func (s *stringSlice) Set(v string) error {
+	for _, item := range strings.Split(v, ",") {
+		if t := strings.TrimSpace(item); t != "" {
+			*s = append(*s, t)
+		}
+	}
+	return nil
+}
 
 func main() {
 	var (
-		verbose  bool
-		listOnly bool
-		outDir   string
-		showVer  bool
-		toRaw    bool
+		verbose    bool
+		listOnly   bool
+		dumpJSON   bool
+		outDir     string
+		showVer    bool
+		toRaw      bool
+		toSparse   bool
+		verifyCRC  bool
+		slotMode   string
+		blockSize  uint
+		parts      stringSlice
+		extraDevs  stringSlice
 	)
 
-	flag.BoolVar(&verbose, "v", false, "Verbose output (shorthand)")
+	flag.BoolVar(&verbose, "v", false, "Verbose output")
 	flag.BoolVar(&verbose, "verbose", false, "Verbose output")
-	flag.BoolVar(&listOnly, "l", false, "List partitions only, do not extract")
-	flag.BoolVar(&listOnly, "list", false, "List partitions only, do not extract")
-	flag.StringVar(&outDir, "o", "", "Output directory (default: input filename without extension)")
-	flag.StringVar(&outDir, "output", "", "Output directory")
+	flag.BoolVar(&listOnly, "l", false, "List partitions only")
+	flag.BoolVar(&listOnly, "list", false, "List partitions only")
+	flag.BoolVar(&dumpJSON, "dump", false, "Dump LP metadata as JSON")
+	flag.StringVar(&outDir, "o", "", "Output directory or output file (for --to-raw/--to-sparse)")
+	flag.StringVar(&outDir, "output", "", "Output directory or output file")
 	flag.BoolVar(&showVer, "version", false, "Show version")
-	flag.BoolVar(&toRaw, "to-raw", false, "Convert sparse image to raw (simg2img mode)")
-	flag.BoolVar(&toRaw, "raw", false, "Shorthand for --to-raw")
+	flag.BoolVar(&toRaw, "to-raw", false, "Convert sparse image to raw (simg2img)")
+	flag.BoolVar(&toRaw, "raw", false, "Alias for --to-raw")
+	flag.BoolVar(&toSparse, "to-sparse", false, "Convert raw image to sparse (img2simg)")
+	flag.BoolVar(&verifyCRC, "verify-crc", false, "Verify sparse CRC32 chunks")
+	flag.StringVar(&slotMode, "slot", "0", "LP slot to inspect/extract: 0, 1, or all")
+	flag.UintVar(&blockSize, "block-size", 4096, "Sparse block size for --to-sparse")
+	flag.Var(&parts, "p", "Extract/list specific partition(s), comma-separated or repeatable")
+	flag.Var(&parts, "partition", "Extract/list specific partition(s)")
+	flag.Var(&extraDevs, "device", "Additional super block device image(s)")
 
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, `simpack v%s — Extract partitions from Android sparse super.img on the fly.
+		fmt.Fprintf(os.Stderr, `simpack v%s — Full replacement for simg2img, img2simg, and lpunpack.
 
 Usage:
-  simpack [options] <super_image>
-  simpack --to-raw <sparse_image> [output_raw]
-
-Converts a sparse Android super image to raw in memory and extracts all
-logical partitions (system, vendor, product, etc.) without writing an
-intermediate raw file to disk.
-
-Options:
-  -o, -output <dir>   Output directory (default: <name>.parts/)
-  -v, -verbose        Show detailed progress and metadata info
-  -l, -list           List partitions and exit without extracting
-  -version            Show version and exit
-  --to-raw, --raw     Convert sparse image to raw (simg2img mode)
+  simpack [options] <super.img> [extra_super_parts...]
+  simpack --to-raw [options] <sparse.img|-> [output_raw|-]
+  simpack --to-sparse [options] <raw.img> [output_sparse|-]
 
 Examples:
   simpack super.img
-  simpack -v -o my_parts/ super.img
-  simpack -l super.img
-  simpack --to-raw system.img system_raw.img
+  simpack --slot all -v -o parts/ super.img
+  simpack -l --slot 1 super.img
+  simpack --dump super.img > lp.json
+  simpack -p system_a,vendor_a super.img
+  simpack --to-raw --verify-crc system.img system.raw.img
+  simpack --to-sparse system.raw.img system.sparse.img
 `, version)
 	}
 
@@ -63,7 +84,6 @@ Examples:
 		fmt.Printf("simpack v%s\n", version)
 		return
 	}
-
 	if flag.NArg() == 0 {
 		flag.Usage()
 		os.Exit(1)
@@ -71,124 +91,130 @@ Examples:
 
 	input := flag.Arg(0)
 
-	// ── Sparse-to-raw mode ───────────────────────────────────────────
-
-	if toRaw {
-		output := deriveRawOutput(input)
-		if err := sparseToRaw(input, output, verbose); err != nil {
+	if toSparse {
+		outPath := outDir
+		if outPath == "" && flag.NArg() >= 2 {
+			outPath = flag.Arg(1)
+		}
+		if outPath == "" {
+			outPath = input + ".sparse"
+		}
+		if err := rawToSparseFile(input, outPath, uint32(blockSize), verbose); err != nil {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 			os.Exit(1)
 		}
-		if !verbose {
-			fmt.Println(output)
+		return
+	}
+
+	if toRaw {
+		outPath := outDir
+		if outPath == "" && flag.NArg() >= 2 {
+			outPath = flag.Arg(1)
+		}
+		if outPath == "" {
+			outPath = input + ".raw"
+		}
+		if err := sparseToRawFile(input, outPath, verifyCRC, verbose); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
 		}
 		return
 	}
 
-	// ── Open input file ──────────────────────────────────────────────
-
-	f, err := os.Open(input)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: cannot open %s: %v\n", input, err)
-		os.Exit(1)
+	// Super image mode (lpunpack replacement)
+	var devPaths []string
+	devPaths = append(devPaths, input)
+	if flag.NArg() > 1 {
+		devPaths = append(devPaths, flag.Args()[1:]...)
 	}
+	devPaths = append(devPaths, extraDevs...)
 
-	// ── Detect format & create reader ────────────────────────────────
+	var readers []io.ReaderAt
+	var closers []io.Closer
+	var primarySize int64
 
-	var (
-		reader  io.ReaderAt
-		rawSize int64
-	)
-
-	isSparse, err := IsSparseImage(f)
-	if err != nil {
-		f.Close()
-		fmt.Fprintf(os.Stderr, "Error: cannot read %s: %v\n", input, err)
-		os.Exit(1)
-	}
-
-	if isSparse {
-		if verbose {
-			fmt.Fprintf(os.Stderr, "Detected sparse image; building chunk index...\n")
-		}
-		sr, err := NewSparseReaderAt(f)
+	for i, p := range devPaths {
+		f, err := os.Open(p)
 		if err != nil {
-			f.Close()
-			fmt.Fprintf(os.Stderr, "Error: sparse parse failed: %v\n", err)
+			closeAll(closers)
+			fmt.Fprintf(os.Stderr, "Error: open %s: %v\n", p, err)
 			os.Exit(1)
 		}
-		// SparseReaderAt now owns f — closing sr will also close f.
-		defer sr.Close()
-		reader = sr
-		rawSize = sr.Size()
-
-		if verbose {
-			fmt.Fprintf(os.Stderr, "  Raw image size: %d bytes (%s)\n",
-				rawSize, formatSize(rawSize))
-			fmt.Fprintf(os.Stderr, "  Chunks indexed: %d\n", len(sr.chunks))
-		}
-	} else {
-		// Already raw — use the file directly.
-		fi, err := f.Stat()
+		isSparse, err := IsSparseImage(f)
 		if err != nil {
 			f.Close()
-			fmt.Fprintf(os.Stderr, "Error: cannot stat %s: %v\n", input, err)
+			closeAll(closers)
+			fmt.Fprintf(os.Stderr, "Error: read %s: %v\n", p, err)
 			os.Exit(1)
 		}
-		defer f.Close()
-		reader = f
-		rawSize = fi.Size()
-
-		if verbose {
-			fmt.Fprintf(os.Stderr, "Detected raw image (%s)\n", formatSize(rawSize))
+		if isSparse {
+			sr, err := NewSparseReaderAt(f, verifyCRC && i == 0)
+			if err != nil {
+				f.Close()
+				closeAll(closers)
+				fmt.Fprintf(os.Stderr, "Error: sparse %s: %v\n", p, err)
+				os.Exit(1)
+			}
+			if sr.crcMismatch {
+				fmt.Fprintf(os.Stderr, "Warning: CRC32 mismatch in %s: %s\n", p, strings.Join(sr.crcDetails, "; "))
+			}
+			readers = append(readers, sr)
+			closers = append(closers, sr)
+			if i == 0 {
+				primarySize = sr.Size()
+			}
+		} else {
+			fi, err := f.Stat()
+			if err != nil {
+				f.Close()
+				closeAll(closers)
+				fmt.Fprintf(os.Stderr, "Error: stat %s: %v\n", p, err)
+				os.Exit(1)
+			}
+			readers = append(readers, f)
+			closers = append(closers, f)
+			if i == 0 {
+				primarySize = fi.Size()
+			}
 		}
 	}
+	defer closeAll(closers)
 
-	// ── Parse LP metadata ───────────────────────────────────────────
-
-	if verbose {
-		fmt.Fprintf(os.Stderr, "\nParsing LP metadata...\n")
-	}
-
-	super, err := OpenSuperImage(reader, rawSize, verbose)
+	super, err := OpenSuperImageMulti(readers, primarySize, slotMode, verbose)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: LP metadata parse failed: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Error: LP parse failed: %v\n", err)
 		os.Exit(1)
 	}
 
-	if verbose {
-		fmt.Fprintf(os.Stderr, "\n")
+	if dumpJSON {
+		if err := super.DumpJSON(os.Stdout); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: dump failed: %v\n", err)
+			os.Exit(1)
+		}
+		return
 	}
-
-	// ── List or extract ──────────────────────────────────────────────
-
 	if listOnly {
-		super.ListPartitions()
+		super.ListPartitions(parts)
 		return
 	}
-
 	if outDir == "" {
-		// Derive output directory from input filename.
 		outDir = stripExt(input) + ".parts"
 	}
-
-	if verbose {
-		fmt.Printf("Super Image: %s (%s)\n", input, formatSize(rawSize))
-		fmt.Printf("  Partitions: %d\n\n", len(super.Partitions))
-	}
-
-	if err := super.ExtractPartitions(outDir); err != nil {
+	if err := super.ExtractPartitions(outDir, parts); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: extraction failed: %v\n", err)
 		os.Exit(1)
 	}
-
 	if !verbose {
-		fmt.Printf("Extracted %d partition(s) to %s/\n", len(super.Partitions), outDir)
+		fmt.Printf("Extracted partition(s) to %s/\n", outDir)
 	}
 }
 
-// stripExt returns the file path without its last extension.
-// e.g. "super.img" → "super", "path/to/super.raw.img" → "path/to/super.raw"
+func closeAll(closers []io.Closer) {
+	for i := len(closers) - 1; i >= 0; i-- {
+		_ = closers[i].Close()
+	}
+}
+
 func stripExt(path string) string {
 	for i := len(path) - 1; i >= 0; i-- {
 		if path[i] == '.' {
@@ -201,80 +227,87 @@ func stripExt(path string) string {
 	return path
 }
 
-// deriveRawOutput determines the output raw file path.
-// If a second positional arg is given, use it.
-// Otherwise, default to <input>.raw
-func deriveRawOutput(input string) string {
-	if flag.NArg() >= 2 {
-		return flag.Arg(1)
+func sparseToRawFile(input, output string, verifyCRC, verbose bool) error {
+	var dst io.Writer
+	if output == "-" {
+		dst = os.Stdout
+	} else {
+		f, err := os.OpenFile(output, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		dst = f
 	}
-	return input + ".raw"
-}
 
-// sparseToRaw converts a sparse Android image to raw format.
-// Works for any sparse image (super.img, system.img, vendor.img, etc.),
-// not just super images with LP metadata.
-func sparseToRaw(input, output string, verbose bool) error {
+	if input == "-" {
+		tmp, err := os.CreateTemp("", "simpack-stdin-*.img")
+		if err != nil {
+			return err
+		}
+		tmpName := tmp.Name()
+		defer os.Remove(tmpName)
+		defer tmp.Close()
+		if _, err := io.Copy(tmp, os.Stdin); err != nil {
+			return err
+		}
+		input = tmpName
+	}
+
 	f, err := os.Open(input)
 	if err != nil {
-		return fmt.Errorf("cannot open %s: %w", input, err)
+		return err
 	}
-	defer f.Close()
-
 	isSparse, err := IsSparseImage(f)
 	if err != nil {
-		return fmt.Errorf("cannot read %s: %w", input, err)
+		f.Close()
+		return err
 	}
-
 	if !isSparse {
-		if verbose {
-			fmt.Fprintf(os.Stderr, "Not a sparse image; copying directly...\n")
-		}
-		// Raw image — just copy.
-		out, err := os.OpenFile(output, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
-		if err != nil {
-			return fmt.Errorf("cannot create %s: %w", output, err)
-		}
-		defer out.Close()
-		_, err = io.Copy(out, f)
+		defer f.Close()
+		_, err = io.Copy(dst, f)
+		return err
+	}
+	sr, err := NewSparseReaderAt(f, verifyCRC)
+	if err != nil {
+		f.Close()
+		return err
+	}
+	defer sr.Close()
+	if sr.crcMismatch {
+		fmt.Fprintf(os.Stderr, "Warning: CRC32 mismatch: %s\n", strings.Join(sr.crcDetails, "; "))
+	}
+	if verbose {
+		fmt.Fprintf(os.Stderr, "Converting sparse (%s) -> raw\n", formatSize(sr.Size()))
+	}
+	_, err = io.Copy(dst, io.NewSectionReader(sr, 0, sr.Size()))
+	return err
+}
+
+func rawToSparseFile(input, output string, blockSize uint32, verbose bool) error {
+	f, err := os.Open(input)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
 		return err
 	}
 
-	// Sparse image — use SparseReaderAt to de-sparse on the fly.
+	var dst io.Writer
+	if output == "-" {
+		dst = os.Stdout
+	} else {
+		out, err := os.OpenFile(output, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+		if err != nil {
+			return err
+		}
+		defer out.Close()
+		dst = out
+	}
 	if verbose {
-		fmt.Fprintf(os.Stderr, "Detected sparse image; building chunk index...\n")
+		fmt.Fprintf(os.Stderr, "Converting raw (%s) -> sparse (block %d)\n", formatSize(fi.Size()), blockSize)
 	}
-
-	sr, err := NewSparseReaderAt(f)
-	if err != nil {
-		return fmt.Errorf("sparse parse failed: %w", err)
-	}
-	defer sr.Close()
-
-	rawSize := sr.Size()
-	if verbose {
-		fmt.Fprintf(os.Stderr, "  Raw image size: %d bytes (%s)\n",
-			rawSize, formatSize(rawSize))
-		fmt.Fprintf(os.Stderr, "  Writing raw image to %s...\n", output)
-	}
-
-	out, err := os.OpenFile(output, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
-	if err != nil {
-		return fmt.Errorf("cannot create %s: %w", output, err)
-	}
-	defer out.Close()
-
-	// Pre-allocate for performance.
-	_ = out.Truncate(rawSize)
-
-	// Copy via io.Copy using a SectionReader over the full range.
-	_, err = io.Copy(out, io.NewSectionReader(sr, 0, rawSize))
-	if err != nil {
-		return fmt.Errorf("conversion failed: %w", err)
-	}
-
-	if verbose {
-		fmt.Fprintf(os.Stderr, "Output: %s (%s)\n", output, formatSize(rawSize))
-	}
-	return nil
+	return RawToSparse(f, fi.Size(), dst, blockSize)
 }
