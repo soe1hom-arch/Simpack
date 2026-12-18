@@ -22,19 +22,19 @@ const (
 	// LPMetadataGeometryMagic = "gDla" stored as LE uint32.
 	LPMetadataGeometryMagic = 0x616c4467
 	// LPMetadataHeaderMagic = "ALP0" stored as LE uint32.
-	LPMetadataHeaderMagic      = 0x414C5030
-	LPMetadataMajorVersion     = 10
-	LPMetadataMinorVersionMin  = 0
-	LPMetadataMinorVersionMax  = 2
-	LPMetadataGeometrySize     = 4096
-	LPSectorSize               = 512
-	LPPartitionReservedBytes   = 4096
-	LPTargetTypeLinear         = 0
-	LPTargetTypeZero           = 1
+	LPMetadataHeaderMagic       = 0x414C5030
+	LPMetadataMajorVersion      = 10
+	LPMetadataMinorVersionMin   = 0
+	LPMetadataMinorVersionMax   = 2
+	LPMetadataGeometrySize      = 4096
+	LPSectorSize                = 512
+	LPPartitionReservedBytes    = 4096
+	LPTargetTypeLinear          = 0
+	LPTargetTypeZero            = 1
 	LPPartitionAttrSlotSuffixed = 1 << 1
 
 	// Scan parameters for geometry search fallback.
-	scanChunkSize  = 4 * 1024 * 1024 // 4 MiB
+	scanChunkSize  = 4 * 1024 * 1024   // 4 MiB
 	scanLimitBytes = 256 * 1024 * 1024 // 256 MiB
 )
 
@@ -254,7 +254,7 @@ func (sp *SuperImage) scanRegion(start, length int64) (*LpMetadataGeometry, int6
 		end = sp.fileSize
 	}
 	pos := start
-	overlap := make([]byte, 0, 4)
+	var overlap []byte
 
 	for pos < end {
 		chunkSize := int64(scanChunkSize)
@@ -267,14 +267,20 @@ func (sp *SuperImage) scanRegion(start, length int64) (*LpMetadataGeometry, int6
 
 		buf := make([]byte, chunkSize)
 		n, err := sp.reader.ReadAt(buf, pos)
-		if err != nil || int64(n) < 4 {
+		if err != nil && err != io.EOF {
+			break
+		}
+		if n < 4 {
 			break
 		}
 		data := buf[:n]
 
+		overlapLen := int64(len(overlap))
 		searchData := data
-		if len(overlap) > 0 {
-			searchData = append(overlap, data...)
+		if overlapLen > 0 {
+			searchData = make([]byte, overlapLen+int64(len(data)))
+			copy(searchData, overlap)
+			copy(searchData[overlapLen:], data)
 		}
 
 		idx := 0
@@ -284,7 +290,7 @@ func (sp *SuperImage) scanRegion(start, length int64) (*LpMetadataGeometry, int6
 				break
 			}
 			relOff := idx + hit
-			absOff := pos + int64(relOff)
+			absOff := pos - overlapLen + int64(relOff)
 
 			// We need at least 52 readable bytes from here.
 			if absOff+52 > sp.fileSize {
@@ -300,11 +306,12 @@ func (sp *SuperImage) scanRegion(start, length int64) (*LpMetadataGeometry, int6
 		}
 
 		// Keep the last 3 bytes as overlap for the next iteration.
-		overlap = overlap[:0]
 		if len(data) >= 3 {
-			overlap = append(overlap, data[len(data)-3:]...)
+			overlap = append(overlap[:0], data[len(data)-3:]...)
+		} else {
+			overlap = append(overlap[:0], data...)
 		}
-		pos += int64(len(data)) - int64(len(overlap))
+		pos += int64(len(data))
 	}
 
 	return nil, 0, fmt.Errorf("no valid LP geometry found in scan region")
