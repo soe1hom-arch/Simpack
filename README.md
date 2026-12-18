@@ -1,10 +1,9 @@
 # simpack
 
-Extract partitions from Android sparse `super.img` **on the fly** — without writing an intermediate raw file to disk.
-
-# simpack
-
 Single pure-Go CLI combining `simg2img`, `img2simg`, `lpunpack`, and `lpmake` for Android sparse images and `super.img` logical partitions.
+
+
+Extract partitions from Android sparse `super.img` **on the fly** — without writing an intermediate raw file to disk
 
 Download pre-built binaries from [GitHub Releases](https://github.com/soe1hom-arch/simpack/releases).
 
@@ -136,7 +135,7 @@ Use `-o dir/` to override.
 
 ## Credits
 
-- **soe1hom-arch** — Go implementation and maintenance
+- **[soe1hom-arch](https://github.com/soe1hom-arch)** — Go implementation and maintenance
 - This project Combines functionality inspired by AOSP-derived tools: `simg2img`, `img2simg`, `lpunpack`, and `lpmake`.
   - `simg2img` — sparse to raw conversion (AOSP sparse format)
   - `lpunpack` — LP metadata parsing & partition extraction (AOSP liblp)
@@ -154,4 +153,4 @@ Use `-o dir/` to override.
 
 ## License
 
-Apache [License 2.0](https://github.com/soe1hom-arch/Simpack?tab=Apache-2.0-1-ov-file)
+[Apache License 2.0](https://github.com/soe1hom-arch/Simpack/blob/main/LICENSE?) 
